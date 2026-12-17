@@ -89,6 +89,58 @@ export async function handleStripeEvent(event: Stripe.Event) {
   }
 }
 
+export async function getPaymentForOrder(userId: string, orderId: string) {
+  const { OrderModel } = await import("../orders/order.model.js");
+  const order = await OrderModel.findOne({ _id: orderId, $or: [{ buyerId: userId }, { sellerId: userId }] }).lean();
+  if (!order) throw new ApiError(404, "Order not found");
+  return PaymentModel.find({ orderId }).sort({ createdAt: -1 }).lean();
+}
+
+export async function requestRefund(userId: string, paymentId: string, reason: string) {
+  const payment = await PaymentModel.findById(paymentId);
+  if (!payment) throw new ApiError(404, "Payment not found");
+  const { OrderModel } = await import("../orders/order.model.js");
+  const order = await OrderModel.findOne({ _id: payment.orderId, buyerId: userId }).lean();
+  if (!order || payment.status !== "paid") throw new ApiError(409, "Only your paid orders can request a refund");
+  if (payment.refund?.status === "requested" || payment.refund?.status === "approved") throw new ApiError(409, "A refund workflow already exists");
+  payment.refund = { amountMinor: payment.amountMinor, currency: payment.currency, status: "requested", reason, requestedBy: userId, requestedAt: new Date() };
+  return payment.save();
+}
+
+export async function approveRefund(adminId: string, paymentId: string, reason?: string) {
+  const payment = await PaymentModel.findById(paymentId);
+  if (!payment || payment.status !== "paid") throw new ApiError(409, "Only paid payments can be refunded");
+  const refund = payment.refund ?? { amountMinor: payment.amountMinor, currency: payment.currency, status: "requested" as const };
+  if (env.STRIPE_SECRET_KEY) {
+    const stripe = new Stripe(env.STRIPE_SECRET_KEY);
+    if (!payment.transactionId) throw new ApiError(409, "Payment transaction reference is missing");
+    const stripeRefund = await stripe.refunds.create({ payment_intent: payment.transactionId, amount: payment.amountMinor }, { idempotencyKey: `refund-${payment._id}` });
+    payment.refund = { ...refund, refundId: stripeRefund.id, status: "confirmed", reason: reason ?? refund.reason, decidedBy: adminId, decidedAt: new Date(), confirmedAt: new Date(), requestedAt: refund.requestedAt ?? new Date(), amountMinor: payment.amountMinor, currency: payment.currency };
+    payment.status = "refunded";
+    await payment.save();
+    const { OrderModel } = await import("../orders/order.model.js");
+    await OrderModel.findByIdAndUpdate(payment.orderId, { financialStatus: "refunded", refundSummary: { decision: "approved", decidedBy: adminId, decidedAt: new Date(), confirmedAt: new Date(), confirmationReference: stripeRefund.id, refundedAmountMinor: payment.amountMinor, currency: payment.currency } });
+    return payment.toObject();
+  }
+  payment.refund = { ...refund, status: "approved", decidedBy: adminId, decidedAt: new Date(), requestedAt: refund.requestedAt ?? new Date(), amountMinor: payment.amountMinor, currency: payment.currency };
+  return payment.save();
+}
+
+export async function confirmManualRefund(adminId: string, paymentId: string, confirmationReference: string) {
+  const payment = await PaymentModel.findById(paymentId);
+  if (!payment || payment.status !== "paid") throw new ApiError(409, "Only paid payments can be confirmed as refunded");
+  payment.refund = { ...(payment.refund ?? {}), amountMinor: payment.amountMinor, currency: payment.currency, status: "confirmed", refundId: confirmationReference, decidedBy: adminId, confirmedAt: new Date(), decidedAt: new Date() };
+  payment.status = "refunded";
+  await payment.save();
+  const { OrderModel } = await import("../orders/order.model.js");
+  await OrderModel.findByIdAndUpdate(payment.orderId, { financialStatus: "refunded", refundSummary: { decision: "approved", decidedBy: adminId, decidedAt: new Date(), confirmedAt: new Date(), confirmationReference, refundedAmountMinor: payment.amountMinor, currency: payment.currency } });
+  return payment.toObject();
+}
+
+export async function listAllPayments() {
+  return PaymentModel.find().sort({ createdAt: -1 }).lean();
+}
+
 async function releaseReservationForFailedPayment(orderId: string, reservationId: string | undefined, reason: string) {
   const { OrderModel } = await import("../orders/order.model.js");
   const order = await OrderModel.findById(orderId);

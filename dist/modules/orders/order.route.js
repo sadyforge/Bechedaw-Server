@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth } from "../../middlewares/require-auth.js";
-import { requireApprovedSeller, requireBuyerCapability } from "../../middlewares/require-role.js";
+import { requireApprovedSeller, requireBuyerCapability, requireRole } from "../../middlewares/require-role.js";
 import * as service from "./order.service.js";
 const checkoutSchema = z.object({
     listingId: z.string().min(1),
@@ -38,6 +38,14 @@ orderRouter.get("/", requireAuth, requireBuyerCapability, async (request, respon
 orderRouter.get("/sales", requireAuth, requireApprovedSeller, async (request, response, next) => {
     try {
         response.json({ success: true, message: "Sales returned", data: await service.listSellerSales(request.authUser.id) });
+    }
+    catch (error) {
+        next(error);
+    }
+});
+orderRouter.get("/admin/all", requireAuth, requireRole("admin"), async (_request, response, next) => {
+    try {
+        response.json({ success: true, message: "All orders returned", data: await service.listAllOrders() });
     }
     catch (error) {
         next(error);

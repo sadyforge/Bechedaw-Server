@@ -121,6 +121,10 @@ export async function listSellerSales(sellerId: string) {
   return OrderModel.find({ sellerId }).sort({ createdAt: -1 }).lean();
 }
 
+export async function listAllOrders() {
+  return OrderModel.find().sort({ createdAt: -1 }).lean();
+}
+
 export async function shipOrder(sellerId: string, id: string) {
   const order = await OrderModel.findOneAndUpdate(
     { _id: id, sellerId, fulfillmentStatus: "confirmed", financialStatus: "paid" },
