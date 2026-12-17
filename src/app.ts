@@ -12,6 +12,8 @@ import { orderRouter } from "./modules/orders/order.route.js";
 import { paymentRouter } from "./modules/payments/payment.route.js";
 import { stripeWebhookRouter } from "./modules/payments/payment.webhook.js";
 import { reviewRouter } from "./modules/reviews/review.route.js";
+import { adminRouter } from "./modules/admin/admin.route.js";
+import { aiRouter } from "./modules/ai/ai.route.js";
 import { globalErrorHandler } from "./middlewares/global-error-handler.js";
 
 export const app = express();
@@ -31,6 +33,8 @@ app.use("/api/v1/listings", listingRouter);
 app.use("/api/v1/orders", orderRouter);
 app.use("/api/v1/payments", paymentRouter);
 app.use("/api/v1", reviewRouter);
+app.use("/api/v1/admin", adminRouter);
+app.use("/api/v1/ai", aiRouter);
 
 app.get("/", (_request, response) => {
   response.json({ success: true, message: "Bechedaw API" });
