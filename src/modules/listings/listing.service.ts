@@ -1,0 +1,124 @@
+import { ListingModel } from "./listing.model.js";
+import { ApiError } from "../../utils/api-error.js";
+import { CategoryModel } from "../categories/category.model.js";
+import { Types } from "mongoose";
+
+const conditions = ["new", "like-new", "used", "refurbished"] as const;
+const sorts = ["price_asc", "price_desc", "newest", "popular"] as const;
+const listingStatuses = ["pending", "active", "rejected", "sold", "removed"] as const;
+type ListingStatus = (typeof listingStatuses)[number];
+
+export async function listPublicListings(query: Record<string, unknown>) {
+  const page = Math.max(1, Number(query.page ?? 1));
+  const limit = Math.min(50, Math.max(1, Number(query.limit ?? 12)));
+  const filter: Record<string, unknown> = { status: "active", removedAt: null };
+
+  if (typeof query.search === "string" && query.search.trim()) filter.$text = { $search: query.search.trim() };
+  if (typeof query.category === "string" && query.category) filter.categoryId = query.category;
+  if (typeof query.condition === "string" && conditions.includes(query.condition as (typeof conditions)[number])) filter.condition = query.condition;
+  if (typeof query.location === "string" && query.location.trim()) filter.location = { $regex: `^${query.location.trim()}`, $options: "i" };
+  const minPrice = Number(query.minPrice);
+  const maxPrice = Number(query.maxPrice);
+  if (Number.isFinite(minPrice) || Number.isFinite(maxPrice)) {
+    filter.priceMinor = { ...(Number.isFinite(minPrice) ? { $gte: minPrice } : {}), ...(Number.isFinite(maxPrice) ? { $lte: maxPrice } : {}) };
+  }
+
+  const sortKey = sorts.includes(query.sort as (typeof sorts)[number]) ? query.sort : "newest";
+  const sort: Record<string, 1 | -1> = sortKey === "price_asc" ? { priceMinor: 1 } : sortKey === "price_desc" ? { priceMinor: -1 } : sortKey === "popular" ? { views: -1, createdAt: -1 } : { createdAt: -1 };
+  const [data, total] = await Promise.all([
+    ListingModel.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
+    ListingModel.countDocuments(filter)
+  ]);
+  return { data, meta: { page, limit, total, totalPage: Math.ceil(total / limit) } };
+}
+
+export async function getPublicListing(id: string) {
+  const listing = await ListingModel.findOneAndUpdate({ _id: id, status: { $in: ["active", "sold"] } }, { $inc: { views: 1 } }, { new: true }).lean();
+  if (!listing) throw new ApiError(404, "Listing not found");
+  return listing;
+}
+
+export async function createListing(sellerId: string, input: { title: string; description: string; images: string[]; priceMinor: number; categoryId: string; condition: string; location: string }) {
+  if (!Number.isInteger(input.priceMinor) || input.priceMinor <= 0) throw new ApiError(400, "priceMinor must be a positive integer");
+  if (input.images.length < 1 || input.images.length > 10) throw new ApiError(400, "A listing must contain between 1 and 10 images");
+  if (!Types.ObjectId.isValid(input.categoryId)) throw new ApiError(400, "Invalid categoryId");
+  const category = await CategoryModel.findOne({ _id: input.categoryId, isActive: true }).lean();
+  if (!category) throw new ApiError(400, "Category is not active or does not exist");
+  return ListingModel.create({ ...input, categoryId: new Types.ObjectId(input.categoryId), condition: input.condition as "new" | "like-new" | "used" | "refurbished", sellerId, currency: "BDT", status: "pending" });
+}
+
+export async function listSellerListings(sellerId: string, status?: ListingStatus) {
+  return ListingModel.find({ sellerId, ...(status ? { status } : {}) }).sort({ createdAt: -1 }).lean();
+}
+
+export async function getSellerListing(sellerId: string, id: string) {
+  const listing = await ListingModel.findOne({ _id: id, sellerId }).lean();
+  if (!listing) throw new ApiError(404, "Listing not found");
+  return listing;
+}
+
+export async function updateSellerListing(sellerId: string, id: string, input: Partial<{ title: string; description: string; images: string[]; priceMinor: number; categoryId: string; condition: "new" | "like-new" | "used" | "refurbished"; location: string }>) {
+  const listing = await ListingModel.findOne({ _id: id, sellerId });
+  if (!listing) throw new ApiError(404, "Listing not found");
+  if (listing.status === "sold" || listing.status === "removed") throw new ApiError(409, "This listing cannot be edited");
+
+  if (input.priceMinor !== undefined && (!Number.isInteger(input.priceMinor) || input.priceMinor <= 0)) {
+    throw new ApiError(400, "priceMinor must be a positive integer");
+  }
+  if (input.images && (input.images.length < 1 || input.images.length > 10)) {
+    throw new ApiError(400, "A listing must contain between 1 and 10 images");
+  }
+  if (input.categoryId) {
+    if (!Types.ObjectId.isValid(input.categoryId)) throw new ApiError(400, "Invalid categoryId");
+    const category = await CategoryModel.findOne({ _id: input.categoryId, isActive: true }).lean();
+    if (!category) throw new ApiError(400, "Category is not active or does not exist");
+  }
+
+  const criticalFields = ["title", "description", "images", "priceMinor", "categoryId", "condition"];
+  const needsModeration = listing.status === "active" && Object.keys(input).some((key) => criticalFields.includes(key));
+  Object.assign(listing, { ...input, ...(input.categoryId ? { categoryId: new Types.ObjectId(input.categoryId) } : {}), ...(needsModeration ? { status: "pending", rejectionReason: null } : {}) });
+  return listing.save();
+}
+
+export async function removeSellerListing(sellerId: string, id: string) {
+  const listing = await ListingModel.findOne({ _id: id, sellerId });
+  if (!listing) throw new ApiError(404, "Listing not found");
+  if (listing.status === "sold") throw new ApiError(409, "Sold listings cannot be removed");
+  listing.status = "removed";
+  listing.removedAt = new Date();
+  return listing.save();
+}
+
+export async function approveListing(id: string) {
+  const listing = await ListingModel.findOne({ _id: id, status: "pending" });
+  if (!listing) throw new ApiError(409, "Only pending listings can be approved");
+  listing.status = "active";
+  listing.publishedAt ??= new Date();
+  listing.rejectionReason = null;
+  return listing.save();
+}
+
+export async function rejectListing(id: string, reason: string) {
+  const listing = await ListingModel.findOne({ _id: id, status: "pending" });
+  if (!listing) throw new ApiError(409, "Only pending listings can be rejected");
+  listing.status = "rejected";
+  listing.rejectionReason = reason;
+  return listing.save();
+}
+
+export async function setFeatured(id: string, isFeatured: boolean) {
+  const listing = await ListingModel.findByIdAndUpdate(id, { isFeatured }, { new: true, runValidators: true }).lean();
+  if (!listing) throw new ApiError(404, "Listing not found");
+  return listing;
+}
+
+export async function adminRemoveListing(id: string, reason?: string) {
+  const listing = await ListingModel.findById(id);
+  if (!listing) throw new ApiError(404, "Listing not found");
+  if (listing.status === "sold") throw new ApiError(409, "Sold listings cannot be removed");
+  listing.status = "removed";
+  listing.rejectionReason = reason ?? null;
+  listing.removedAt = new Date();
+  return listing.save();
+}
+

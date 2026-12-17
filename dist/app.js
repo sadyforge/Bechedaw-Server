@@ -1,0 +1,33 @@
+import cors from "cors";
+import express from "express";
+import helmet from "helmet";
+import { toNodeHandler } from "better-auth/node";
+import { auth } from "./config/auth.js";
+import { env } from "./config/env.js";
+import { healthRouter } from "./routes/health.route.js";
+import { authRouter } from "./modules/auth/auth.route.js";
+import { categoryRouter } from "./modules/categories/category.route.js";
+import { listingRouter } from "./modules/listings/listing.route.js";
+import { orderRouter } from "./modules/orders/order.route.js";
+import { paymentRouter } from "./modules/payments/payment.route.js";
+import { globalErrorHandler } from "./middlewares/global-error-handler.js";
+export const app = express();
+app.disable("x-powered-by");
+app.use(helmet());
+app.use(cors({ origin: env.FRONTEND_ORIGIN, credentials: true }));
+// Better Auth must receive the request before express.json() consumes the body.
+app.all("/api/auth/*splat", toNodeHandler(auth));
+app.use(express.json({ limit: "1mb" }));
+app.use("/api/v1/auth", authRouter);
+app.use("/api/v1/categories", categoryRouter);
+app.use("/api/v1/listings", listingRouter);
+app.use("/api/v1/orders", orderRouter);
+app.use("/api/v1/payments", paymentRouter);
+app.get("/", (_request, response) => {
+    response.json({ success: true, message: "Bechedaw API" });
+});
+app.use("/api/v1/health", healthRouter);
+app.use((_request, response) => {
+    response.status(404).json({ success: false, message: "Route not found" });
+});
+app.use(globalErrorHandler);
