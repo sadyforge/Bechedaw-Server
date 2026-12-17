@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth } from "../../middlewares/require-auth.js";
-import { requireBuyerCapability } from "../../middlewares/require-role.js";
+import { requireApprovedSeller, requireBuyerCapability } from "../../middlewares/require-role.js";
 import * as service from "./order.service.js";
 
 const checkoutSchema = z.object({
@@ -30,6 +30,21 @@ orderRouter.post("/checkout", requireAuth, requireBuyerCapability, async (reques
 
 orderRouter.get("/", requireAuth, requireBuyerCapability, async (request, response, next) => {
   try { response.json({ success: true, message: "Orders returned", data: await service.getBuyerOrders(request.authUser!.id) }); }
+  catch (error) { next(error); }
+});
+
+orderRouter.get("/sales", requireAuth, requireApprovedSeller, async (request, response, next) => {
+  try { response.json({ success: true, message: "Sales returned", data: await service.listSellerSales(request.authUser!.id) }); }
+  catch (error) { next(error); }
+});
+
+orderRouter.patch("/:id/ship", requireAuth, requireApprovedSeller, async (request, response, next) => {
+  try { response.json({ success: true, message: "Order marked shipped", data: await service.shipOrder(request.authUser!.id, String(request.params.id)) }); }
+  catch (error) { next(error); }
+});
+
+orderRouter.patch("/:id/deliver", requireAuth, requireBuyerCapability, async (request, response, next) => {
+  try { response.json({ success: true, message: "Order marked delivered", data: await service.deliverOrder(request.authUser!.id, String(request.params.id)) }); }
   catch (error) { next(error); }
 });
 

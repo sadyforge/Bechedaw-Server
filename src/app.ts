@@ -10,6 +10,7 @@ import { categoryRouter } from "./modules/categories/category.route.js";
 import { listingRouter } from "./modules/listings/listing.route.js";
 import { orderRouter } from "./modules/orders/order.route.js";
 import { paymentRouter } from "./modules/payments/payment.route.js";
+import { stripeWebhookRouter } from "./modules/payments/payment.webhook.js";
 import { globalErrorHandler } from "./middlewares/global-error-handler.js";
 
 export const app = express();
@@ -20,6 +21,7 @@ app.use(cors({ origin: env.FRONTEND_ORIGIN, credentials: true }));
 
 // Better Auth must receive the request before express.json() consumes the body.
 app.all("/api/auth/*splat", toNodeHandler(auth));
+app.use("/api/v1/payments/webhooks/stripe", stripeWebhookRouter);
 
 app.use(express.json({ limit: "1mb" }));
 app.use("/api/v1/auth", authRouter);

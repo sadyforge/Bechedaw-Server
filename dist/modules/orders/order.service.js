@@ -100,3 +100,18 @@ export async function getOrderForBuyer(buyerId, id) {
         throw new ApiError(404, "Order not found");
     return order;
 }
+export async function listSellerSales(sellerId) {
+    return OrderModel.find({ sellerId }).sort({ createdAt: -1 }).lean();
+}
+export async function shipOrder(sellerId, id) {
+    const order = await OrderModel.findOneAndUpdate({ _id: id, sellerId, fulfillmentStatus: "confirmed", financialStatus: "paid" }, { $set: { fulfillmentStatus: "shipped", shippedAt: new Date() } }, { new: true }).lean();
+    if (!order)
+        throw new ApiError(409, "Only paid confirmed orders owned by the seller can be shipped");
+    return order;
+}
+export async function deliverOrder(buyerId, id) {
+    const order = await OrderModel.findOneAndUpdate({ _id: id, buyerId, fulfillmentStatus: "shipped", financialStatus: "paid" }, { $set: { fulfillmentStatus: "delivered", deliveredAt: new Date() } }, { new: true }).lean();
+    if (!order)
+        throw new ApiError(409, "Only shipped paid orders can be marked delivered by the buyer");
+    return order;
+}
