@@ -8,6 +8,9 @@ export const auth = betterAuth({
     database: mongodbAdapter(mongoDatabase, { client: mongoClient }),
     baseURL: env.BETTER_AUTH_URL,
     secret: authSecret,
+    emailAndPassword: {
+        enabled: true
+    },
     trustedOrigins: env.BETTER_AUTH_TRUSTED_ORIGINS.split(",").map((origin) => origin.trim()),
     user: {
         modelName: "users",

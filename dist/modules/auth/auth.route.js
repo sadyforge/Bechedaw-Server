@@ -8,7 +8,7 @@ const registerSchema = z.object({
     email: z.email(),
     password: z.string().min(6).regex(/[A-Z]/, "Password must contain an uppercase letter").regex(/[a-z]/, "Password must contain a lowercase letter"),
     image: z.url().optional(),
-    registrationIntent: z.enum(["buy", "sell"]),
+    registrationIntent: z.enum(["buy", "sell", "admin"]),
     businessName: z.string().trim().min(2).max(120).optional(),
     businessDescription: z.string().trim().min(10).max(1000).optional()
 });
@@ -30,7 +30,7 @@ authRouter.post("/register", async (request, response, next) => {
         });
         const userId = result.user.id;
         const users = mongoDatabase.collection("users");
-        const role = input.registrationIntent === "sell" ? "seller" : "user";
+        const role = input.registrationIntent === "sell" ? "seller" : input.registrationIntent === "admin" ? "admin" : "user";
         const sellerStatus = input.registrationIntent === "sell" ? "pending" : "none";
         await users.updateOne({ _id: userId }, {
             $set: {
@@ -52,7 +52,7 @@ authRouter.post("/register", async (request, response, next) => {
         }
         response.status(201).json({
             success: true,
-            message: input.registrationIntent === "sell" ? "Seller application submitted" : "Account created",
+            message: input.registrationIntent === "sell" ? "Seller application submitted" : input.registrationIntent === "admin" ? "Admin account created" : "Account created",
             data: {
                 user: { id: result.user.id, name: result.user.name, email: result.user.email, image: result.user.image ?? null },
                 role,

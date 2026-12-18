@@ -7,7 +7,8 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "seed:admin": "tsx scripts/seed-admin.ts"
   },
   "engines": {
     "node": ">=22"
@@ -23,12 +24,14 @@
     "jose": "^6.3.1",
     "mongodb": "^7.10.1",
     "mongoose": "^9.13.6",
+    "multer": "^2.5.0",
     "stripe": "^23.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
+    "@types/multer": "^2.3.0",
     "@types/node": "^22.10.7",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3"

@@ -13,6 +13,14 @@ export const globalErrorHandler = (error, _request, response, _next) => {
         response.status(error.statusCode).json({ success: false, message: error.message, errorSources: error.errorSources });
         return;
     }
+    const authError = error;
+    if (authError.statusCode && authError.statusCode < 500) {
+        response.status(authError.statusCode).json({
+            success: false,
+            message: authError.body?.message ?? authError.message ?? "Authentication request failed"
+        });
+        return;
+    }
     console.error(error);
     response.status(500).json({ success: false, message: "Internal server error" });
 };

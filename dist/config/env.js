@@ -16,7 +16,11 @@ const envSchema = z.object({
     STRIPE_SECRET_KEY: z.string().optional(),
     STRIPE_WEBHOOK_SECRET: z.string().optional(),
     STRIPE_CURRENCY: z.string().length(3).default("bdt"),
+    IMGBB_API_KEY: z.string().optional(),
     GEMINI_API_KEY: z.string().optional(),
-    GEMINI_MODEL: z.string().optional()
+    GEMINI_MODEL: z.string().optional(),
+    ADMIN_NAME: z.string().default("Bechedaw Admin"),
+    ADMIN_EMAIL: z.email().optional(),
+    ADMIN_PASSWORD: z.string().min(8).optional()
 });
 export const env = envSchema.parse(process.env);
