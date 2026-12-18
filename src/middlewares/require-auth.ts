@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { ObjectId } from "mongodb";
 import { fromNodeHeaders } from "better-auth/node";
 import { auth } from "../config/auth.js";
 import { mongoDatabase } from "../config/database.js";
@@ -39,7 +40,8 @@ export async function requireAuth(request: Request, response: Response, next: Ne
     }
 
     const users = mongoDatabase.collection<MarketplaceUserDocument>("users");
-    const user = await users.findOne({ _id: userId });
+    const userFilter = ObjectId.isValid(userId) ? { _id: new ObjectId(userId) } : { _id: userId };
+    const user = await users.findOne(userFilter as never);
 
     if (!user) {
       response.status(401).json({ success: false, message: "Authenticated user was not found" });

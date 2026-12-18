@@ -1,4 +1,5 @@
 import { mongoDatabase } from "../../config/database.js";
+import { ObjectId } from "mongodb";
 import { ListingModel } from "../listings/listing.model.js";
 import { OrderModel } from "../orders/order.model.js";
 import { SellerApplicationModel } from "../seller-applications/seller-application.model.js";
@@ -56,12 +57,15 @@ export async function reviewSellerApplication(applicationId, adminId, decision, 
     const users = mongoDatabase.collection("users");
     const nextRole = decision === "approved" ? "seller" : "user";
     const nextSellerStatus = decision === "approved" ? "approved" : "rejected";
-    await users.updateOne({ _id: application.userId }, { $set: { role: nextRole, sellerStatus: nextSellerStatus } });
+    const userFilter = ObjectId.isValid(application.userId) ? { _id: new ObjectId(application.userId) } : { _id: application.userId };
+    await users.updateOne(userFilter, { $set: { role: nextRole, sellerStatus: nextSellerStatus } });
     return SellerApplicationModel.findByIdAndUpdate(applicationId, { $set: { status: decision, rejectionReason: decision === "rejected" ? rejectionReason ?? null : null, reviewedBy: adminId, reviewedAt: new Date() } }, { new: true }).lean();
 }
 export async function setUserBan(userId, banned, reason) {
-    return mongoDatabase.collection("users").findOneAndUpdate({ _id: userId }, { $set: { isBanned: banned, ...(banned ? { banReason: reason ?? null, bannedAt: new Date() } : { banReason: null, bannedAt: null }) } }, { returnDocument: "after", projection: { name: 1, email: 1, role: 1, isBanned: 1, banReason: 1 } });
+    const userFilter = ObjectId.isValid(userId) ? { _id: new ObjectId(userId) } : { _id: userId };
+    return mongoDatabase.collection("users").findOneAndUpdate(userFilter, { $set: { isBanned: banned, ...(banned ? { banReason: reason ?? null, bannedAt: new Date() } : { banReason: null, bannedAt: null }) } }, { returnDocument: "after", projection: { name: 1, email: 1, role: 1, isBanned: 1, banReason: 1 } });
 }
 export async function setUserSuspension(userId, until, reason) {
-    return mongoDatabase.collection("users").findOneAndUpdate({ _id: userId }, { $set: { suspensionUntil: new Date(until), suspensionReason: reason ?? null } }, { returnDocument: "after", projection: { name: 1, email: 1, role: 1, suspensionUntil: 1, suspensionReason: 1 } });
+    const userFilter = ObjectId.isValid(userId) ? { _id: new ObjectId(userId) } : { _id: userId };
+    return mongoDatabase.collection("users").findOneAndUpdate(userFilter, { $set: { suspensionUntil: new Date(until), suspensionReason: reason ?? null } }, { returnDocument: "after", projection: { name: 1, email: 1, role: 1, suspensionUntil: 1, suspensionReason: 1 } });
 }

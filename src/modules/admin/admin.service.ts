@@ -1,4 +1,5 @@
 import { mongoDatabase } from "../../config/database.js";
+import { ObjectId } from "mongodb";
 import { CategoryModel } from "../categories/category.model.js";
 import { ListingModel } from "../listings/listing.model.js";
 import { OrderModel } from "../orders/order.model.js";
@@ -64,21 +65,24 @@ export async function reviewSellerApplication(applicationId: string, adminId: st
   const users = mongoDatabase.collection<{ _id: string }>("users");
   const nextRole = decision === "approved" ? "seller" : "user";
   const nextSellerStatus = decision === "approved" ? "approved" : "rejected";
-  await users.updateOne({ _id: application.userId } as never, { $set: { role: nextRole, sellerStatus: nextSellerStatus } });
+  const userFilter = ObjectId.isValid(application.userId) ? { _id: new ObjectId(application.userId) } : { _id: application.userId };
+  await users.updateOne(userFilter as never, { $set: { role: nextRole, sellerStatus: nextSellerStatus } });
   return SellerApplicationModel.findByIdAndUpdate(applicationId as never, { $set: { status: decision, rejectionReason: decision === "rejected" ? rejectionReason ?? null : null, reviewedBy: adminId, reviewedAt: new Date() } }, { new: true }).lean();
 }
 
 export async function setUserBan(userId: string, banned: boolean, reason?: string) {
+  const userFilter = ObjectId.isValid(userId) ? { _id: new ObjectId(userId) } : { _id: userId };
   return mongoDatabase.collection<MarketplaceUser>("users").findOneAndUpdate(
-    { _id: userId },
+    userFilter as never,
     { $set: { isBanned: banned, ...(banned ? { banReason: reason ?? null, bannedAt: new Date() } : { banReason: null, bannedAt: null }) } },
     { returnDocument: "after", projection: { name: 1, email: 1, role: 1, isBanned: 1, banReason: 1 } }
   );
 }
 
 export async function setUserSuspension(userId: string, until: string, reason?: string) {
+  const userFilter = ObjectId.isValid(userId) ? { _id: new ObjectId(userId) } : { _id: userId };
   return mongoDatabase.collection<MarketplaceUser>("users").findOneAndUpdate(
-    { _id: userId },
+    userFilter as never,
     { $set: { suspensionUntil: new Date(until), suspensionReason: reason ?? null } },
     { returnDocument: "after", projection: { name: 1, email: 1, role: 1, suspensionUntil: 1, suspensionReason: 1 } }
   );

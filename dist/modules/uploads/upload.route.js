@@ -15,6 +15,8 @@ const upload = multer({
     }
 });
 export const uploadRouter = Router();
+// Intentionally public: registration requires a profile image before a session exists.
+// Type and size are validated above; listing images are still guarded by seller-only routes.
 uploadRouter.post("/image", upload.single("file"), async (request, response, next) => {
     try {
         if (!request.file) {

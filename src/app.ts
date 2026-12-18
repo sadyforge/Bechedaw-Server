@@ -16,6 +16,7 @@ import { adminRouter } from "./modules/admin/admin.route.js";
 import { aiRouter } from "./modules/ai/ai.route.js";
 import { uploadRouter } from "./modules/uploads/upload.route.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.route.js";
+import { sellerApplicationRouter } from "./modules/seller-applications/seller-application.route.js";
 import { globalErrorHandler } from "./middlewares/global-error-handler.js";
 
 export const app = express();
@@ -39,6 +40,7 @@ app.use("/api/v1/admin", adminRouter);
 app.use("/api/v1/ai", aiRouter);
 app.use("/api/v1/uploads", uploadRouter);
 app.use("/api/v1/dashboard", dashboardRouter);
+app.use("/api/v1/seller-applications", sellerApplicationRouter);
 
 app.get("/", (_request, response) => {
   response.json({ success: true, message: "Bechedaw API" });

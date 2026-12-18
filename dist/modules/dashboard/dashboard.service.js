@@ -1,9 +1,10 @@
 import { mongoDatabase } from "../../config/database.js";
+import { ObjectId } from "mongodb";
 import { ListingModel } from "../listings/listing.model.js";
 import { OrderModel } from "../orders/order.model.js";
 export async function getDashboardOverview(userId, role, sellerStatus) {
     const [user, buyerOrders, buyerPaid, recentOrders] = await Promise.all([
-        mongoDatabase.collection("users").findOne({ _id: userId }, { projection: { name: 1, email: 1, image: 1, phone: 1, address: 1, role: 1, sellerStatus: 1, businessName: 1, businessDescription: 1, wishlist: 1 } }),
+        mongoDatabase.collection("users").findOne((ObjectId.isValid(userId) ? { _id: new ObjectId(userId) } : { _id: userId }), { projection: { name: 1, email: 1, image: 1, phone: 1, address: 1, role: 1, sellerStatus: 1, businessName: 1, businessDescription: 1, wishlist: 1 } }),
         OrderModel.countDocuments({ buyerId: userId }),
         OrderModel.aggregate([{ $match: { buyerId: userId, financialStatus: { $in: ["paid", "partial_refund", "refunded"] } } }, { $group: { _id: null, amountMinor: { $sum: "$amountMinor" } } }]),
         OrderModel.find({ buyerId: userId }).sort({ createdAt: -1 }).limit(5).select("orderNumber amountMinor currency fulfillmentStatus financialStatus listingSnapshot.title createdAt").lean()

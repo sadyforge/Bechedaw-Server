@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { ObjectId } from "mongodb";
 import { fromNodeHeaders } from "better-auth/node";
 import { auth } from "../config/auth.js";
 import { mongoDatabase } from "../config/database.js";
@@ -25,7 +26,8 @@ export async function requireAuth(request, response, next) {
             return;
         }
         const users = mongoDatabase.collection("users");
-        const user = await users.findOne({ _id: userId });
+        const userFilter = ObjectId.isValid(userId) ? { _id: new ObjectId(userId) } : { _id: userId };
+        const user = await users.findOne(userFilter);
         if (!user) {
             response.status(401).json({ success: false, message: "Authenticated user was not found" });
             return;
