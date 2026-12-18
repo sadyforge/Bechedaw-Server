@@ -45,6 +45,31 @@ adminRouter.get("/users", async (_request, response, next) => {
         next(error);
     }
 });
+adminRouter.get("/seller-applications", async (request, response, next) => {
+    try {
+        response.json({ success: true, message: "Seller applications returned", data: await service.listSellerApplications(typeof request.query.status === "string" ? request.query.status : undefined) });
+    }
+    catch (error) {
+        next(error);
+    }
+});
+adminRouter.patch("/seller-applications/:id/approve", async (request, response, next) => {
+    try {
+        response.json({ success: true, message: "Seller approved", data: await service.reviewSellerApplication(String(request.params.id), request.authUser.id, "approved") });
+    }
+    catch (error) {
+        next(error);
+    }
+});
+adminRouter.patch("/seller-applications/:id/reject", async (request, response, next) => {
+    try {
+        const input = z.object({ reason: z.string().trim().min(1).max(500) }).parse(request.body);
+        response.json({ success: true, message: "Seller application rejected", data: await service.reviewSellerApplication(String(request.params.id), request.authUser.id, "rejected", input.reason) });
+    }
+    catch (error) {
+        next(error);
+    }
+});
 adminRouter.patch("/users/:id/ban", async (request, response, next) => {
     try {
         const input = z.object({ reason: z.string().trim().max(500).optional() }).parse(request.body);

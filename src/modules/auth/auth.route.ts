@@ -39,7 +39,7 @@ authRouter.post("/register", async (request, response, next) => {
     const sellerStatus = input.registrationIntent === "sell" ? "pending" : "none";
 
     await users.updateOne(
-      { _id: userId },
+      { email: input.email },
       {
         $set: {
           role,

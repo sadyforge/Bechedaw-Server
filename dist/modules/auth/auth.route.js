@@ -32,7 +32,7 @@ authRouter.post("/register", async (request, response, next) => {
         const users = mongoDatabase.collection("users");
         const role = input.registrationIntent === "sell" ? "seller" : input.registrationIntent === "admin" ? "admin" : "user";
         const sellerStatus = input.registrationIntent === "sell" ? "pending" : "none";
-        await users.updateOne({ _id: userId }, {
+        await users.updateOne({ email: input.email }, {
             $set: {
                 role,
                 sellerStatus,

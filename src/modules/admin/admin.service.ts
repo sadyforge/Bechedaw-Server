@@ -51,6 +51,23 @@ export async function listAdminUsers() {
   return mongoDatabase.collection<MarketplaceUser>("users").find({}, { projection: { name: 1, email: 1, role: 1, sellerStatus: 1, isBanned: 1, suspensionUntil: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(100).toArray();
 }
 
+export async function listSellerApplications(status?: string) {
+  const filter = status ? { status: status as "pending" | "approved" | "rejected" | "withdrawn" } : {};
+  return SellerApplicationModel.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+}
+
+export async function reviewSellerApplication(applicationId: string, adminId: string, decision: "approved" | "rejected", rejectionReason?: string) {
+  const application = await SellerApplicationModel.findById(applicationId).lean();
+  if (!application) throw new Error("Seller application not found");
+  if (application.status !== "pending") throw new Error("Seller application has already been reviewed");
+
+  const users = mongoDatabase.collection<{ _id: string }>("users");
+  const nextRole = decision === "approved" ? "seller" : "user";
+  const nextSellerStatus = decision === "approved" ? "approved" : "rejected";
+  await users.updateOne({ _id: application.userId } as never, { $set: { role: nextRole, sellerStatus: nextSellerStatus } });
+  return SellerApplicationModel.findByIdAndUpdate(applicationId as never, { $set: { status: decision, rejectionReason: decision === "rejected" ? rejectionReason ?? null : null, reviewedBy: adminId, reviewedAt: new Date() } }, { new: true }).lean();
+}
+
 export async function setUserBan(userId: string, banned: boolean, reason?: string) {
   return mongoDatabase.collection<MarketplaceUser>("users").findOneAndUpdate(
     { _id: userId },
