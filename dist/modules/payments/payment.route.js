@@ -14,6 +14,15 @@ paymentRouter.post("/checkout-session", requireAuth, requireBuyerCapability, asy
         next(error);
     }
 });
+paymentRouter.post("/verify-session", requireAuth, requireBuyerCapability, async (request, response, next) => {
+    try {
+        const input = z.object({ sessionId: z.string().trim().min(1).max(255) }).parse(request.body);
+        response.json({ success: true, message: "Payment verification completed", data: await service.verifyCheckoutSession(request.authUser.id, input.sessionId) });
+    }
+    catch (error) {
+        next(error);
+    }
+});
 paymentRouter.get("/order/:orderId", requireAuth, requireBuyerCapability, async (request, response, next) => {
     try {
         response.json({ success: true, message: "Payment history returned", data: await service.getPaymentForOrder(request.authUser.id, String(request.params.orderId)) });

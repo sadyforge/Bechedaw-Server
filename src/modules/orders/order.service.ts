@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ObjectId } from "mongodb";
 import mongoose, { Types } from "mongoose";
 import { mongoDatabase } from "../../config/database.js";
 import { ApiError } from "../../utils/api-error.js";
@@ -43,13 +44,21 @@ export async function createCheckoutIntent(buyerId: string, listingId: string, s
         ]
       }).session(session).lean();
       if (!listing) throw new ApiError(409, "Listing is unavailable or already reserved");
-      if (listing.sellerId === buyerId) throw new ApiError(400, "You cannot purchase your own listing");
+      if (String(listing.sellerId).trim() === String(buyerId).trim()) throw new ApiError(400, "You cannot purchase your own listing");
 
       const category = await CategoryModel.findById(listing.categoryId).session(session).lean();
-      const users = mongoDatabase.collection<{ _id: string; name?: string; businessName?: string | null }>("users");
-      const seller = await users.findOne({ _id: listing.sellerId });
-      const buyer = await users.findOne({ _id: buyerId });
+      const users = mongoDatabase.collection<{ _id: string | ObjectId; name?: string; email?: string; businessName?: string | null }>("users");
+      // Better Auth stores user _id as ObjectId; match both ObjectId and string forms safely.
+      const toUserFilter = (id: string) => (ObjectId.isValid(id) ? { $or: [{ _id: new ObjectId(id) }, { _id: id }] } : { _id: id });
+      const seller = await users.findOne(toUserFilter(listing.sellerId) as never);
+      const buyer = await users.findOne(toUserFilter(buyerId) as never);
       if (!seller || !buyer) throw new ApiError(400, "Buyer or seller account is unavailable");
+      if (
+        String(seller._id) === String(buyer._id) ||
+        (seller.email && buyer.email && seller.email.toLowerCase() === buyer.email.toLowerCase())
+      ) {
+        throw new ApiError(400, "You cannot purchase your own listing");
+      }
 
       const reservationId = randomUUID();
       const orderNumber = `BD-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 6).toUpperCase()}`;

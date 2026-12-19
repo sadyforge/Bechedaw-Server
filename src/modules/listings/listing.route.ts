@@ -70,7 +70,7 @@ listingRouter.patch("/:id/approve", requireAuth, requireRole("admin"), async (re
 
 listingRouter.patch("/:id/reject", requireAuth, requireRole("admin"), async (request, response, next) => {
   try {
-    const reason = z.object({ reason: z.string().trim().min(1).max(500) }).parse(request.body).reason;
+    const reason = z.object({ reason: z.string().trim().max(500).optional() }).parse(request.body ?? {}).reason;
     response.json({ success: true, message: "Listing rejected", data: await service.rejectListing(String(request.params.id), reason) });
   } catch (error) { next(error); }
 });

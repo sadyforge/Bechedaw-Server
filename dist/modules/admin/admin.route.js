@@ -63,8 +63,8 @@ adminRouter.patch("/seller-applications/:id/approve", async (request, response, 
 });
 adminRouter.patch("/seller-applications/:id/reject", async (request, response, next) => {
     try {
-        const input = z.object({ reason: z.string().trim().min(1).max(500) }).parse(request.body);
-        response.json({ success: true, message: "Seller application rejected", data: await service.reviewSellerApplication(String(request.params.id), request.authUser.id, "rejected", input.reason) });
+        const input = z.object({ reason: z.string().trim().max(500).optional() }).parse(request.body ?? {});
+        response.json({ success: true, message: "Seller application rejected", data: await service.reviewSellerApplication(String(request.params.id), request.authUser.id, "rejected", input.reason || undefined) });
     }
     catch (error) {
         next(error);

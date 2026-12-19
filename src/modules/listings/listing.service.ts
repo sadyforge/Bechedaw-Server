@@ -13,7 +13,27 @@ export async function listPublicListings(query: Record<string, unknown>) {
   const limit = Math.min(50, Math.max(1, Number(query.limit ?? 12)));
   const filter: Record<string, unknown> = { status: "active", removedAt: null };
 
-  if (typeof query.search === "string" && query.search.trim()) filter.$text = { $search: query.search.trim() };
+  const search = typeof query.search === "string" ? query.search.trim().slice(0, 120) : "";
+  if (search) {
+    // Partial, case-insensitive matching across title/description/location/category name.
+    // Every typed word must match somewhere, like a typical marketplace search.
+    const clauses: Record<string, unknown>[] = [];
+    for (const term of search.split(/\s+/).filter(Boolean).slice(0, 6)) {
+      const safe = term.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!safe) continue;
+      const pattern = new RegExp(safe, "i");
+      const matchingCategories = await CategoryModel.find({ name: pattern }).select("_id").lean();
+      clauses.push({
+        $or: [
+          { title: pattern },
+          { description: pattern },
+          { location: pattern },
+          { categoryId: { $in: matchingCategories.map((category) => category._id) } }
+        ]
+      });
+    }
+    if (clauses.length) filter.$and = clauses;
+  }
   if (typeof query.category === "string" && query.category) filter.categoryId = query.category;
   if (typeof query.condition === "string" && conditions.includes(query.condition as (typeof conditions)[number])) filter.condition = query.condition;
   if (typeof query.location === "string" && query.location.trim()) filter.location = { $regex: `^${query.location.trim()}`, $options: "i" };
@@ -48,7 +68,8 @@ export async function createListing(sellerId: string, input: { title: string; de
 }
 
 export async function listSellerListings(sellerId: string, status?: ListingStatus) {
-  return ListingModel.find({ sellerId, ...(status ? { status } : {}) }).sort({ createdAt: -1 }).lean();
+  // Removed listings are hard-deleted; this also hides any legacy soft-removed rows.
+  return ListingModel.find({ sellerId, removedAt: null, ...(status ? { status } : {}) }).sort({ createdAt: -1 }).lean();
 }
 
 export async function getSellerListing(sellerId: string, id: string) {
@@ -81,12 +102,12 @@ export async function updateSellerListing(sellerId: string, id: string, input: P
 }
 
 export async function removeSellerListing(sellerId: string, id: string) {
-  const listing = await ListingModel.findOne({ _id: id, sellerId });
+  const listing = await ListingModel.findOne({ _id: id, sellerId }).lean();
   if (!listing) throw new ApiError(404, "Listing not found");
   if (listing.status === "sold") throw new ApiError(409, "Sold listings cannot be removed");
-  listing.status = "removed";
-  listing.removedAt = new Date();
-  return listing.save();
+  if (listing.reservation?.status === "active") throw new ApiError(409, "This listing has an active reservation and cannot be removed");
+  await ListingModel.deleteOne({ _id: id, sellerId });
+  return listing;
 }
 
 export async function approveListing(id: string) {
@@ -98,11 +119,11 @@ export async function approveListing(id: string) {
   return listing.save();
 }
 
-export async function rejectListing(id: string, reason: string) {
+export async function rejectListing(id: string, reason?: string) {
   const listing = await ListingModel.findOne({ _id: id, status: "pending" });
   if (!listing) throw new ApiError(409, "Only pending listings can be rejected");
   listing.status = "rejected";
-  listing.rejectionReason = reason;
+  listing.rejectionReason = reason?.trim() || null;
   return listing.save();
 }
 

@@ -15,6 +15,13 @@ export async function createCheckoutSession(userId, orderId, idempotencyKey) {
     if (!payment)
         throw new ApiError(409, "Pending payment attempt not found");
     const stripe = new Stripe(env.STRIPE_SECRET_KEY);
+    // Reuse an open Stripe Checkout Session if the buyer retries payment for the same pending order.
+    if (payment.providerSessionId) {
+        const existingSession = await stripe.checkout.sessions.retrieve(payment.providerSessionId);
+        if (existingSession.status === "open" && existingSession.url) {
+            return { sessionId: existingSession.id, checkoutUrl: existingSession.url, orderId: order._id, paymentId: payment._id };
+        }
+    }
     const session = await stripe.checkout.sessions.create({
         mode: "payment",
         line_items: [{ price_data: { currency: order.currency.toLowerCase(), product_data: { name: order.listingSnapshot.title }, unit_amount: order.amountMinor }, quantity: 1 }],
@@ -28,37 +35,29 @@ export async function createCheckoutSession(userId, orderId, idempotencyKey) {
 function safeGatewayResponse(session) {
     return { id: session.id, paymentStatus: session.payment_status, amountTotal: session.amount_total, currency: session.currency, paymentIntent: session.payment_intent };
 }
-export async function handleStripeEvent(event) {
-    if (!env.STRIPE_SECRET_KEY)
-        throw new ApiError(503, "Stripe is not configured");
-    if (!["checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed", "checkout.session.expired"].includes(event.type))
-        return { ignored: true };
-    const sessionObject = event.data.object;
+async function confirmPaidStripeSession(sessionObject, sourceId) {
     const metadata = sessionObject.metadata ?? {};
     const paymentId = metadata.paymentId;
     const orderId = metadata.orderId;
     if (!paymentId || !orderId)
-        throw new ApiError(400, "Stripe event is missing checkout metadata");
-    if (event.type === "checkout.session.async_payment_failed" || event.type === "checkout.session.expired") {
-        await PaymentModel.updateOne({ _id: paymentId, status: "pending" }, { $set: { status: "failed", failureReason: event.type, gatewayResponse: { eventId: event.id, sessionId: sessionObject.id } } });
-        await releaseReservationForFailedPayment(orderId, metadata.reservationId, event.type);
-        return { processed: true, outcome: "failed" };
-    }
+        throw new ApiError(400, "Stripe session is missing checkout metadata");
     if (sessionObject.payment_status !== "paid")
-        return { processed: true, outcome: "pending" };
+        return { processed: true, outcome: "pending", orderId, paymentId };
     const session = await mongoose.startSession();
     try {
         let outcome = "confirmed";
         await session.withTransaction(async () => {
             const payment = await PaymentModel.findOne({ _id: paymentId, orderId }).session(session);
-            const order = await (await import("../orders/order.model.js")).OrderModel.findById(orderId).session(session);
+            const { OrderModel: Order } = await import("../orders/order.model.js");
+            const order = await Order.findById(orderId).session(session);
             if (!payment || !order)
                 throw new ApiError(404, "Payment or order not found");
-            const evidence = { eventId: event.id, ...safeGatewayResponse(sessionObject), verifiedAt: new Date() };
+            const evidence = { eventId: sourceId, ...safeGatewayResponse(sessionObject), verifiedAt: new Date() };
             if (payment.status === "paid")
                 return;
-            if (sessionObject.amount_total !== order.amountMinor || sessionObject.currency?.toUpperCase() !== order.currency)
+            if (sessionObject.amount_total !== order.amountMinor || sessionObject.currency?.toUpperCase() !== order.currency) {
                 throw new ApiError(409, "Stripe amount or currency does not match the order");
+            }
             payment.status = "paid";
             payment.paidAt = new Date();
             payment.verifiedAt = new Date();
@@ -82,11 +81,45 @@ export async function handleStripeEvent(event) {
             order.fulfillmentStatus = "confirmed";
             await order.save({ session });
         });
-        return { processed: true, outcome };
+        return { processed: true, outcome, orderId, paymentId };
     }
     finally {
         await session.endSession();
     }
+}
+export async function verifyCheckoutSession(userId, sessionId) {
+    if (!env.STRIPE_SECRET_KEY)
+        throw new ApiError(503, "Stripe is not configured");
+    const stripe = new Stripe(env.STRIPE_SECRET_KEY);
+    const sessionObject = await stripe.checkout.sessions.retrieve(sessionId);
+    const orderId = sessionObject.metadata?.orderId;
+    if (!orderId)
+        throw new ApiError(400, "Stripe session is missing order metadata");
+    const order = await OrderModel.findOne({ _id: orderId, buyerId: userId }).lean();
+    if (!order)
+        throw new ApiError(404, "Order not found");
+    const result = await confirmPaidStripeSession(sessionObject, `verify:${sessionObject.id}`);
+    const refreshedOrder = await OrderModel.findById(orderId).lean();
+    const payment = await PaymentModel.findOne({ _id: result.paymentId }).lean();
+    return { outcome: result.outcome, order: refreshedOrder, payment };
+}
+export async function handleStripeEvent(event) {
+    if (!env.STRIPE_SECRET_KEY)
+        throw new ApiError(503, "Stripe is not configured");
+    if (!["checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed", "checkout.session.expired"].includes(event.type))
+        return { ignored: true };
+    const sessionObject = event.data.object;
+    const metadata = sessionObject.metadata ?? {};
+    const paymentId = metadata.paymentId;
+    const orderId = metadata.orderId;
+    if (!paymentId || !orderId)
+        throw new ApiError(400, "Stripe event is missing checkout metadata");
+    if (event.type === "checkout.session.async_payment_failed" || event.type === "checkout.session.expired") {
+        await PaymentModel.updateOne({ _id: paymentId, status: "pending" }, { $set: { status: "failed", failureReason: event.type, gatewayResponse: { eventId: event.id, sessionId: sessionObject.id } } });
+        await releaseReservationForFailedPayment(orderId, metadata.reservationId, event.type);
+        return { processed: true, outcome: "failed" };
+    }
+    return confirmPaidStripeSession(sessionObject, event.id);
 }
 export async function getPaymentForOrder(userId, orderId) {
     const { OrderModel } = await import("../orders/order.model.js");
