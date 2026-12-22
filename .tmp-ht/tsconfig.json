@@ -1,0 +1,1 @@
+{"compilerOptions":{"target":"ES2022","module":"esnext","moduleResolution":"bundler","strict":true,"esModuleInterop":true,"allowSyntheticDefaultImports":true,"skipLibCheck":true,"noEmit":true},"include":["t1.ts","t2.ts"]}
